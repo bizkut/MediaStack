@@ -247,8 +247,9 @@ public enum FreshStackSeeder {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    /// Same shape as a configured Servarr `config.xml`. Authentication starts as None (no user exists yet);
-    /// `StackWirer` switches it to forms with the `webui.env` login as soon as the API answers.
+    /// Same shape as a configured Servarr `config.xml`. Authentication is Forms from the first start even
+    /// though no user exists yet: every page then redirects to the login, so `/initialize.json` never hands
+    /// the API key to an anonymous visitor. `StackWirer` creates the `webui.env` user once the API answers.
     static func servarrConfigXML(spec: ContainerSpec, port: Int, apiKey: String) -> String {
         let branch = switch spec.id {
         case "prowlarr": "master"
@@ -265,7 +266,7 @@ public enum FreshStackSeeder {
               <Port>\(port)</Port>
               <UrlBase></UrlBase>
               <ApiKey>\(apiKey)</ApiKey>
-              <AuthenticationMethod>None</AuthenticationMethod>
+              <AuthenticationMethod>Forms</AuthenticationMethod>
               <Branch>\(branch)</Branch>
               <UpdateMechanism>Docker</UpdateMechanism>
               <SslPort>\(sslPort)</SslPort>

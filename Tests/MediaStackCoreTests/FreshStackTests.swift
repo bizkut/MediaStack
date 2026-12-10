@@ -68,7 +68,8 @@ private let servarrIDs = ["radarr", "radarr4k", "sonarr", "sonarr4k", "prowlarr"
             let presetPort = try #require(stack.containers.first { $0.id == id }?.ports.first?.container)
             #expect(xmlValue("Port", in: xml) == String(presetPort))
             #expect(xmlValue("BindAddress", in: xml) == "*")
-            #expect(xmlValue("AuthenticationMethod", in: xml) == "None")
+            // Forms from the first start (with "None" the web page served the API key anonymously).
+            #expect(xmlValue("AuthenticationMethod", in: xml) == "Forms")
             #expect(xmlValue("AuthenticationRequired", in: xml) == "Enabled")
         }
         #expect(Set(keys).count == servarrIDs.count)
