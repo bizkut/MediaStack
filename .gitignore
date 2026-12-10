@@ -1,0 +1,23 @@
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+
+# Built app and release archives (private builds bundle Defaults/, which holds secrets)
+build/
+dist/
+*.app
+*.zip
+
+# Private defaults copied from a live stack by scripts/make-defaults.sh: API keys, logins, databases
+Defaults/
+
+# Secrets and live config never belong here
+*.env
+*.pem
+config/
+
+# macOS
+.DS_Store

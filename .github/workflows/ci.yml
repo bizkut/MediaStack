@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # The package needs a recent Swift 6 toolchain; Xcode 27 ships only on the xcode-27 image.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select the newest Xcode
+        run: |
+          xcode=$(printf '%s\n' /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
+          echo "XCODE_VERSION=$(xcodebuild -version | head -n 1 | cut -d' ' -f2)" >> "$GITHUB_ENV"
+          xcodebuild -version
+          swift --version
+
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ runner.arch }}-xcode-${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**') }}
+          restore-keys: |
+            spm-${{ runner.os }}-${{ runner.arch }}-xcode-${{ env.XCODE_VERSION }}-
+
+      - name: Build
+        run: swift build -c release
+
+      - name: Test
+        run: swift test
+
+      - name: Build the app (public, ad-hoc signed)
+        run: |
+          scripts/build-app.sh release --public
+          test ! -e build/MediaStack.app/Contents/Resources/Defaults
+          codesign --verify --strict --verbose=2 build/MediaStack.app
