@@ -10,7 +10,7 @@ let usage = """
            mediastackctl [--config FOLDER] connections [--fix] [--json]
            mediastackctl [--config FOLDER] portmap [--json]
            mediastackctl [--config FOLDER] portmap --apply
-           mediastackctl [--config FOLDER] telegram-bot [teleseerr|overseerr-bot|none]
+           mediastackctl [--config FOLDER] telegram-bot [teleseerr|overseerr-bot|both|none]
            mediastackctl [--config FOLDER] init --data DATA_FOLDER [--defaults DIR] [--project NAME]
            mediastackctl [--config FOLDER] init --fresh --data DATA_FOLDER [--project NAME]
            mediastackctl [--config FOLDER] wire
@@ -20,8 +20,8 @@ let usage = """
     update   pull and recreate one service, with health check and rollback; --force runs it even
              when already up to date
     compose  (re)write compose.yml from mediastack.json and print its path
-    telegram-bot  show which program answers the Telegram bot; with an argument, switch to it (the old
-             one is stopped first: both share one token)
+    telegram-bot  show which Telegram bots run; with an argument, apply it (teleseerr, overseerr-bot, both
+             or none). Both run together only with different bot tokens: Telegram allows one poller per token.
     add      add a preset container (teleseerr, overseerr-bot, cloudflared, …) to mediastack.json and rewrite compose.yml
     connections  check how the services point at each other (exit 0 if all OK); --fix repairs fixable mismatches
     portmap  read-only router forwarding status (NAT-PMP external address, UPnP mapping entries);
@@ -224,20 +224,36 @@ case "portmap":
     exit(snapshot.ports.allSatisfy { $0.method != .none && $0.externalPort != nil } ? 0 : 1)
 
 case "telegram-bot":
-    if let target, let bot = TelegramBot(rawValue: target) {
+    if let target {
+        let enabled: Set<TelegramBot>
+        if target == "both" {
+            enabled = [.teleseerr, .overseerrBot]
+        } else if let bot = TelegramBot(rawValue: target) {
+            enabled = bot == .none ? [] : [bot]
+        } else {
+            fail("unknown bot \(target); use teleseerr, overseerr-bot, both or none", code: 64)
+        }
         let switcher = TelegramBotSwitcher(configFolder: configFolder)
         do {
-            try await switcher.switch(to: bot) { print($0) }
+            try await switcher.apply(enabled: enabled) { print($0) }
         } catch {
             fail("switch failed: \(error)", code: 1)
         }
         exit(0)
     }
-    switch stack.telegramBot {
+    switch stack.telegramBot(configFolder: configFolder) {
     case .conflict(let bots):
-        print("CONFLICT: \(bots.map(\.rawValue).joined(separator: " and ")) are enabled (one token, one poller)")
+        print("CONFLICT: \(bots.map(\.rawValue).joined(separator: " and ")) share one token (one token, one poller)")
         for bot in bots { print("\(bot.rawValue): \(await checker.check(services.first { $0.id == bot.serviceID }!).state.rawValue)") }
         exit(1)
+    case .both(let bots):
+        var allRunning = true
+        for bot in bots {
+            let status = await checker.check(services.first { $0.id == bot.serviceID }!)
+            print("\(bot.rawValue): \(status.state.rawValue)\(status.detail.isEmpty ? "" : " (\(status.detail))")")
+            allRunning = allRunning && status.state == .running
+        }
+        exit(allRunning ? 0 : 1)
     case .bot(let bot):
         guard let service = services.first(where: { $0.id == bot.serviceID }) else {
             print("none (no Telegram bot enabled)")

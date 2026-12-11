@@ -44,8 +44,8 @@ final class SettingsModel {
     var teleseerr: TeleseerrSettings?
     /// `overseerr-bot.env`; nil when missing (created on Apply).
     var overseerrBot: EnvFile?
-    /// Bot chosen in the Telegram tab's picker (applied with Switch).
-    var telegramBotChoice: TelegramBot = .none
+    /// Bots ticked in the Telegram tab (applied together).
+    var telegramBotsChoice: Set<TelegramBot> = []
     var transmission: TransmissionSettings?
     var tunnel: TunnelConfig?
 
@@ -166,7 +166,7 @@ final class SettingsModel {
             loadIssues.append("\(TeleseerrSettings.fileName): \(error)")
         }
         overseerrBot = try? EnvFile.load(configFolder.appending(path: OverseerrBotSettings.fileName))
-        if case .bot(let bot)? = savedStack?.telegramBot { telegramBotChoice = bot }
+        telegramBotsChoice = Set(savedStack?.enabledTelegramBots ?? [])
         do {
             var loaded = try TransmissionSettings.load(configFolder: configFolder)
             // The image resets rpc-authentication-required from USER/PASS on each start; show that truth.
@@ -505,17 +505,18 @@ final class SettingsModel {
 
     // MARK: Telegram bot
 
-    /// The bot enabled on disk, or a conflict.
-    var telegramBotSelection: TelegramBotSelection? { savedStack?.telegramBot }
+    /// The bots enabled on disk, with a conflict only when two share a token.
+    var telegramBotSelection: TelegramBotSelection? { savedStack?.telegramBot(configFolder: configFolder) }
 
-    func switchTelegramBot() async {
+    func applyTelegramBots() async {
         guard !busy else { return }
-        let target = telegramBotChoice
-        begin("Switching the Telegram bot to \(target.displayName)…")
+        let target = telegramBotsChoice
+        let names = TelegramBotSwitcher.names(target)
+        begin("Applying the Telegram bots (\(names))…")
         defer { busy = false }
         do {
-            try await TelegramBotSwitcher(configFolder: configFolder).switch(to: target, log: logSink)
-            succeed("Telegram bot: \(target.displayName).")
+            try await TelegramBotSwitcher(configFolder: configFolder).apply(enabled: target, log: logSink)
+            succeed("Telegram bots: \(names).")
         } catch {
             fail(error)
         }

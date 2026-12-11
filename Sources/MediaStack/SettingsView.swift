@@ -593,7 +593,7 @@ struct ServiceEditRow: View {
 
 // MARK: - Telegram
 
-/// Which program answers the Telegram bot (one token, one poller), plus the chosen program's settings.
+/// Which Telegram bots run (both only with different tokens), plus the ticked bots' settings.
 struct TelegramSettingsView: View {
     @Bindable var model: SettingsModel
     @State private var confirmSwitch = false
@@ -601,43 +601,47 @@ struct TelegramSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Telegram bot") {
+                Section("Telegram bots") {
                     LabeledContent("Running now", value: currentText)
-                    Picker("Program", selection: $model.telegramBotChoice) {
-                        ForEach([TelegramBot.teleseerr, .overseerrBot, .none], id: \.self) { Text($0.displayName).tag($0) }
-                    }
+                    Toggle("Teleseerr", isOn: botBinding(.teleseerr))
+                    Toggle("Overseerr bot", isOn: botBinding(.overseerrBot))
                     HStack {
-                        Text("Teleseerr and the Overseerr bot share the same bot token; only one can run.")
+                        Text("Both can run together when they use different bot tokens; Telegram allows one poller per token.")
                             .font(.callout).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Switch…") { confirmSwitch = true }
-                            .disabled(model.busy || model.telegramBotSelection == .bot(model.telegramBotChoice))
+                        Button("Apply…") { confirmSwitch = true }
+                            .disabled(model.busy || model.telegramBotsChoice == Set(model.telegramBotSelection?.bots ?? []))
                     }
                 }
             }
             .formStyle(.grouped)
             .fixedSize(horizontal: false, vertical: true)
-            switch model.telegramBotChoice {
-            case .teleseerr: TeleseerrSettingsView(model: model)
-            case .overseerrBot: OverseerrBotSettingsView(model: model)
-            case .none: Spacer()
-            }
+            if model.telegramBotsChoice.contains(.teleseerr) { TeleseerrSettingsView(model: model) }
+            if model.telegramBotsChoice.contains(.overseerrBot) { OverseerrBotSettingsView(model: model) }
         }
-        .confirmationDialog("Switch the Telegram bot to \(model.telegramBotChoice.displayName)?",
-                            isPresented: $confirmSwitch) {
-            Button("Switch") { Task { await model.switchTelegramBot() } }
+        .confirmationDialog("Apply the Telegram bots?", isPresented: $confirmSwitch) {
+            Button("Apply") { Task { await model.applyTelegramBots() } }
         } message: {
-            Text("Teleseerr and the Overseerr bot share one Telegram bot token, so only one can run. "
-                 + "The bot running now is stopped first, then \(model.telegramBotChoice.displayName) "
-                 + (model.telegramBotChoice == .none ? "is applied" : "is started")
-                 + "; Seerr's webhook stays on only for Teleseerr. The first Overseerr bot start builds its image.")
+            Text("Telegram bots: \(TelegramBotSwitcher.names(model.telegramBotsChoice)). "
+                 + (model.telegramBotsChoice.isEmpty
+                    ? "Both bots are stopped and Seerr's webhook is turned off."
+                    : "Both can run together only with different bot tokens; Seerr's webhook stays on only for "
+                      + "Teleseerr. The first Overseerr bot start builds its image."))
         }
+    }
+
+    private func botBinding(_ bot: TelegramBot) -> Binding<Bool> {
+        Binding(get: { model.telegramBotsChoice.contains(bot) },
+                set: { on in
+                    if on { model.telegramBotsChoice.insert(bot) } else { model.telegramBotsChoice.remove(bot) }
+                })
     }
 
     private var currentText: String {
         switch model.telegramBotSelection {
         case .bot(let bot)?: bot.displayName
-        case .conflict(let bots)?: "Conflict: \(bots.map(\.displayName).joined(separator: " and ")) enabled"
+        case .both(let bots)?: bots.map(\.displayName).joined(separator: " and ")
+        case .conflict(let bots)?: "Conflict: \(bots.map(\.displayName).joined(separator: " and ")) share one token"
         case nil: "–"
         }
     }

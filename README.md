@@ -30,8 +30,8 @@ MediaStack at it, and the stack comes back with the same settings.
   notification when a volume runs low (under 5 % or 50 GB).
 - **Router port forwarding**: keeps Transmission's peer port forwarded on the router with NAT-PMP, falling back
   to UPnP IGD (Transmission's own UPnP cannot reach the router from inside Docker).
-- **Telegram bot switch**: one bot token, one program answering it: Teleseerr, the Overseerr Telegram bot, or off.
-  The old bot is stopped before the new one starts; any failure rolls back.
+- **Telegram bots**: Teleseerr and the Overseerr Telegram bot can run together when they use different bot tokens (Telegram allows one poller per token); MediaStack flags them when both are enabled with the same token, and can also run just one or none.
+  A bot that leaves is stopped before a new one starts; any failure rolls back.
 - **Cloudflare Tunnel helper**: a locally-managed tunnel (`cloudflared`) for publishing selected services;
   adding a hostname route creates the DNS record and updates the tunnel config.
 - **Onboarding**: checks Docker, then either creates a **fresh stack** (generated API keys and logins, started
@@ -106,7 +106,7 @@ mediastackctl [--config FOLDER] add PRESET
 mediastackctl [--config FOLDER] connections [--fix] [--json]
 mediastackctl [--config FOLDER] portmap [--json]
 mediastackctl [--config FOLDER] portmap --apply
-mediastackctl [--config FOLDER] telegram-bot [teleseerr|overseerr-bot|none]
+mediastackctl [--config FOLDER] telegram-bot [teleseerr|overseerr-bot|both|none]
 mediastackctl [--config FOLDER] init --fresh --data DATA_FOLDER [--project NAME]
 mediastackctl [--config FOLDER] init --data DATA_FOLDER [--defaults DIR] [--project NAME]
 mediastackctl [--config FOLDER] wire
@@ -123,7 +123,7 @@ mediastackctl [--config FOLDER] wire
 | `add PRESET` | Adds a preset container (`teleseerr`, `overseerr-bot`, `cloudflared`, `prowlarr`, `recyclarr`, `tautulli`, `maintainerr`, `unpackerr`) and rewrites `compose.yml`. |
 | `connections` | Checks how the services point at each other; `--fix` repairs fixable mismatches. Run it without `--fix` first. |
 | `portmap` | Read-only router status (NAT-PMP external address, UPnP mappings); `--apply` maps the forwarded ports once. |
-| `telegram-bot` | Shows which program answers the Telegram bot; with an argument, switches to it. |
+| `telegram-bot` | Shows the running Telegram bots; with an argument applies `teleseerr`, `overseerr-bot`, `both` or `none` (both only with different bot tokens). |
 | `init --fresh` | Creates a new stack in an empty `FOLDER` with generated keys and logins, starts it and wires it. |
 | `init` | Creates `FOLDER` with `mediastack.json` and `compose.yml` only (never overwrites); with `--defaults`, seeds it from a defaults folder. |
 | `wire` | Connects a running fresh stack: Arr root folders and Transmission, Prowlarr's FlareSolverr proxy and apps, one Recyclarr sync. Idempotent and never deletes. |

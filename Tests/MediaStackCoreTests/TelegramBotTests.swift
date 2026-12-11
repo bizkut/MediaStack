@@ -315,22 +315,56 @@ private func dockerRunner(failUp: String? = nil, onUp: (@Sendable (String) -> Vo
         #expect(fixture.webhookEnabled.with { $0 } == false)
     }
 
-    @Test func conflictStopsBothBotsFirst() async throws {
+    @Test func sharedTokenIsAConflictAndSwitchingStopsOnlyTheOtherBot() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         var config = try fixture.stack()
         for index in config.containers.indices { config.containers[index].enabled = true }
         try config.save(to: fixture.folder)
-        #expect(config.telegramBot == .conflict([.teleseerr, .overseerrBot]))
+        // Both env files hold the same token 123:abc.
+        #expect(config.telegramBot == .both([.teleseerr, .overseerrBot]))
+        #expect(config.telegramBot(configFolder: fixture.folder) == .conflict([.teleseerr, .overseerrBot]))
         let runner = dockerRunner()
         try await fixture.switcher(runner).switch(to: .teleseerr) { _ in }
         let c = fixture.compose
-        #expect(Array(runner.calls.withLock { $0 }.prefix(7)) == [
-            "\(c) stop teleseerr", "\(c) rm -f teleseerr", "\(c) ps -q teleseerr",
+        // Teleseerr already runs: only the Overseerr bot is stopped.
+        #expect(runner.calls.withLock { $0 } == [
             "\(c) stop overseerr-bot", "\(c) rm -f overseerr-bot", "\(c) ps -q overseerr-bot",
-            "\(c) up -d teleseerr",
         ])
         #expect(try fixture.stack().telegramBot == .bot(.teleseerr))
+    }
+
+    @Test func bothBotsRunTogetherWithDifferentTokens() async throws {
+        let fixture = try Fixture(overseerrToken: "456:def")
+        defer { fixture.remove() }
+        let runner = dockerRunner()
+        try await fixture.switcher(runner).apply(enabled: [.teleseerr, .overseerrBot]) { _ in }
+        let c = fixture.compose
+        // Teleseerr keeps running; only the Overseerr bot starts.
+        #expect(runner.calls.withLock { $0 } == [
+            "\(c) up -d overseerr-bot",
+            "\(testDocker) inspect -f {{.State.Status}} {{.RestartCount}} overseerr-bot",
+            "\(testDocker) inspect -f {{.State.Status}} {{.RestartCount}} overseerr-bot",
+        ])
+        let stack = try fixture.stack()
+        #expect(stack.telegramBot == .both([.teleseerr, .overseerrBot]))
+        #expect(stack.telegramBot(configFolder: fixture.folder) == .both([.teleseerr, .overseerrBot]))
+        // The Seerr webhook stays on for Teleseerr.
+        #expect(fixture.webhookEnabled.with { $0 } == true)
+    }
+
+    @Test func sameTokenIsRefusedBeforeAnyDockerCall() async throws {
+        let fixture = try Fixture(current: .none)
+        defer { fixture.remove() }
+        let json = try fixture.file("mediastack.json")
+        let runner = dockerRunner()
+        let error = await #expect(throws: SettingsError.self) {
+            try await fixture.switcher(runner).apply(enabled: [.teleseerr, .overseerrBot]) { _ in }
+        }
+        #expect(error?.description.contains("use the same Telegram bot token") == true)
+        #expect(runner.calls.withLock { $0 }.isEmpty)
+        #expect(fixture.http.requests.withLock { $0 }.isEmpty)
+        #expect(try fixture.file("mediastack.json") == json)
     }
 
     @Test(arguments: [

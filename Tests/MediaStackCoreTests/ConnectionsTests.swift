@@ -687,6 +687,9 @@ private let botToken = "123:bot-token"
         let folder = try temporaryFolder("conflict")
         defer { try? FileManager.default.removeItem(at: folder) }
         try writeSeerrSettings(to: folder)
+        // Both bots are configured with the same token.
+        try write("TELEGRAM_BOT_TOKEN=\(botToken)\n", to: folder, path: "teleseerr.env")
+        try write("TELEGRAM_TOKEN=\(botToken)\n", to: folder, path: "overseerr-bot.env")
         let auditor = ConnectionAuditor(configFolder: folder,
                                         stack: enabling(stack(["seerr", "teleseerr", "overseerr-bot"]), ["overseerr-bot"]),
                                         http: routedHTTP(seerrOnly(webhookEnabled: false)), applier: applier())

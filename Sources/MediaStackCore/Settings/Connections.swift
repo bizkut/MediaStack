@@ -47,9 +47,9 @@ public struct ConnectionAuditor: Sendable {
         for arr in arrs { checks += await auditArr(arr) }
         if let prowlarr = spec("prowlarr") { checks += await auditProwlarr(prowlarr) }
         if spec("seerr") != nil { checks += await auditSeerr() }
-        if case .conflict(let bots) = stack.telegramBot {
-            checks.append(check("telegram.conflict", "telegram", "Telegram bot", expected: "one bot enabled",
-                                actual: bots.map(\.displayName).joined(separator: " and ") + " enabled (same token)",
+        if case .conflict(let bots) = stack.telegramBot(configFolder: configFolder) {
+            checks.append(check("telegram.conflict", "telegram", "Telegram bot", expected: "different bot tokens",
+                                actual: bots.map(\.displayName).joined(separator: " and ") + " share one token",
                                 ok: false, fixable: false))
         }
         if spec("teleseerr") != nil { checks += auditEnv(Self.teleseerrEnv()) }

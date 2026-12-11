@@ -1,7 +1,7 @@
 import Foundation
 
-/// The programs that can answer the stack's Telegram bot. They share one bot token, and Telegram
-/// allows only one poller per token, so at most one may be enabled.
+/// The programs that can answer the stack's Telegram bot. Telegram allows only one poller per token,
+/// so they may run together only when each has its own token.
 public enum TelegramBot: String, CaseIterable, Sendable, Codable {
     case teleseerr
     case overseerrBot = "overseerr-bot"
@@ -48,11 +48,22 @@ public enum TelegramBot: String, CaseIterable, Sendable, Codable {
     public static let programs: [TelegramBot] = [.teleseerr, .overseerrBot]
 }
 
-/// Which bot the stack runs.
+/// Which bots the stack runs.
 public enum TelegramBotSelection: Sendable, Equatable {
     case bot(TelegramBot)
-    /// More than one bot is enabled: they would fight over the token's updates.
+    /// Several bots are enabled, each with its own token: they run together.
+    case both([TelegramBot])
+    /// Several bots are enabled but share a token: they would fight over the token's updates.
     case conflict([TelegramBot])
+
+    /// The enabled bots, in `TelegramBot.programs` order.
+    public var bots: [TelegramBot] {
+        switch self {
+        case .bot(.none): []
+        case .bot(let bot): [bot]
+        case .both(let bots), .conflict(let bots): bots
+        }
+    }
 }
 
 extension StackConfig {
@@ -61,9 +72,36 @@ extension StackConfig {
         TelegramBot.programs.filter { bot in containers.contains { $0.id == bot.serviceID && $0.enabled } }
     }
 
+    /// Count-only view: no token is read, so several enabled bots are `.both` until `telegramBot(configFolder:)`.
     public var telegramBot: TelegramBotSelection {
         let enabled = enabledTelegramBots
-        return enabled.count > 1 ? .conflict(enabled) : .bot(enabled.first ?? .none)
+        return enabled.count > 1 ? .both(enabled) : .bot(enabled.first ?? .none)
+    }
+
+    /// Each enabled bot's token, read from its env file (missing when the file or key is absent).
+    public func telegramBotTokens(configFolder: URL) -> [TelegramBot: String] {
+        var tokens: [TelegramBot: String] = [:]
+        for bot in enabledTelegramBots {
+            guard let envFile = bot.envFile, let key = bot.tokenKey,
+                  let env = try? EnvFile.load(configFolder.appending(path: envFile)) else { continue }
+            tokens[bot] = env[key] ?? ""
+        }
+        return tokens
+    }
+
+    /// `.conflict` only when two enabled bots would poll the same non-empty token; otherwise `.both`.
+    public func telegramBot(tokens: [TelegramBot: String]) -> TelegramBotSelection {
+        let enabled = enabledTelegramBots
+        guard enabled.count > 1 else { return telegramBot }
+        let used = enabled.compactMap { bot -> String? in
+            let token = tokens[bot] ?? ""
+            return token.isEmpty ? nil : token
+        }
+        return Set(used).count < used.count ? .conflict(enabled) : .both(enabled)
+    }
+
+    public func telegramBot(configFolder: URL) -> TelegramBotSelection {
+        telegramBot(tokens: telegramBotTokens(configFolder: configFolder))
     }
 }
 
@@ -82,8 +120,8 @@ public struct OverseerrBotSettings: Sendable, Equatable {
     }
 }
 
-/// Switches the Telegram bot between Teleseerr, the Overseerr bot and off. The old bot is stopped and
-/// confirmed gone before the new one starts (one token, one poller); any failure restores the previous state.
+/// Starts and stops the Telegram bots so exactly the requested ones run (neither, one, or both). Bots
+/// leaving are stopped and confirmed gone before the new ones start; any failure restores the previous state.
 public struct TelegramBotSwitcher: Sendable {
     public typealias Log = @Sendable (String) -> Void
 
@@ -106,21 +144,25 @@ public struct TelegramBotSwitcher: Sendable {
         self.pollInterval = pollInterval
     }
 
-    public func `switch`(to target: TelegramBot, log: Log) async throws {
+    public func apply(enabled target: Set<TelegramBot>, log: Log) async throws {
         let stack = try StackConfig.load(from: configFolder)
-        try validate(target, stack: stack)
+        for bot in TelegramBot.programs where target.contains(bot) { try validate(bot, stack: stack) }
+        try validateDistinctTokens(target)
 
         let stackURL = configFolder.appending(path: StackConfig.fileName)
         let composeURL = configFolder.appending(path: StackConfig.composeFileName)
         let savedStack = try Data(contentsOf: stackURL)
         let savedCompose = try? Data(contentsOf: composeURL)
         let compose = ["compose", "-p", stack.projectName, "-f", composeURL.path]
-        let old = stack.enabledTelegramBots.compactMap(\.serviceID)
-        var targetStarted = false
+        let old = stack.enabledTelegramBots
+        let stopping = old.filter { !target.contains($0) }
+        let starting = TelegramBot.programs.filter { target.contains($0) && !old.contains($0) }
+        var started: [TelegramBot] = []
         var previousWebhook: [String: Any]?
 
         do {
-            for id in old {
+            for bot in stopping {
+                guard let id = bot.serviceID else { continue }
                 log("stopping \(id)")
                 try await docker(compose + ["stop", id], log: log)
                 try await docker(compose + ["rm", "-f", id], log: log)
@@ -133,30 +175,33 @@ public struct TelegramBotSwitcher: Sendable {
             var updated = stack
             for index in updated.containers.indices
             where TelegramBot.programs.contains(where: { $0.serviceID == updated.containers[index].id }) {
-                updated.containers[index].enabled = updated.containers[index].id == target.serviceID
+                updated.containers[index].enabled = target.contains(TelegramBot(rawValue: updated.containers[index].id) ?? .none)
             }
             try updated.save(to: configFolder)
             try updated.writeCompose(to: configFolder)
 
-            if let id = target.serviceID {
-                log("starting \(id)\(target == .overseerrBot ? " (the first start builds its image)" : "")")
-                targetStarted = true
+            for bot in starting {
+                guard let id = bot.serviceID else { continue }
+                log("starting \(id)\(bot == .overseerrBot ? " (the first start builds its image)" : "")")
+                started.append(bot)
                 try await docker(compose + ["up", "-d", id], timeout: .seconds(900), log: log)
                 try await waitRunning(updated.containerName(id), log: log)
             }
 
-            previousWebhook = try await setWebhook(enabled: target == .teleseerr, stack: stack, log: log)
-            log("Telegram bot: \(target.displayName)")
+            previousWebhook = try await setWebhook(enabled: target.contains(.teleseerr), stack: stack, log: log)
+            log("Telegram bots: \(Self.names(target))")
         } catch {
             var restored = ["mediastack.json", "compose.yml"]
-            if targetStarted, let id = target.serviceID {
+            for bot in started.reversed() {
+                guard let id = bot.serviceID else { continue }
                 _ = try? await docker(compose + ["stop", id], log: log)
                 _ = try? await docker(compose + ["rm", "-f", id], log: log)
                 restored.insert("stopped \(id)", at: 0)
             }
             try? savedStack.write(to: stackURL, options: .atomic)
             if let savedCompose { try? savedCompose.write(to: composeURL, options: .atomic) }
-            for id in old {
+            for bot in stopping {
+                guard let id = bot.serviceID else { continue }
                 if (try? await docker(compose + ["up", "-d", id], timeout: .seconds(900), log: log)) != nil {
                     restored.append("restarted \(id)")
                 }
@@ -167,6 +212,35 @@ public struct TelegramBotSwitcher: Sendable {
             let reason = (error as? SettingsError)?.description ?? "\(error)"
             throw SettingsError("\(reason); rolled back: \(restored.joined(separator: ", "))", rolledBack: true)
         }
+    }
+
+    /// Switches to exactly one bot (or off), stopping any other.
+    public func `switch`(to target: TelegramBot, log: Log) async throws {
+        try await apply(enabled: target == .none ? [] : [target], log: log)
+    }
+
+    public static func names<S: Sequence>(_ bots: S) -> String where S.Element == TelegramBot {
+        let set = Set(bots)
+        return set.isEmpty ? "off" : TelegramBot.programs.filter(set.contains).map(\.displayName).joined(separator: " and ")
+    }
+
+    /// Telegram allows one poller per token: two bots configured with the same token would fight over updates.
+    func validateDistinctTokens(_ target: Set<TelegramBot>) throws {
+        var seen: [String: TelegramBot] = [:]
+        for bot in TelegramBot.programs where target.contains(bot) {
+            guard let token = token(bot), !token.isEmpty else { continue }
+            if let other = seen[token] {
+                throw SettingsError("\(other.displayName) and \(bot.displayName) use the same Telegram bot token; "
+                    + "Telegram allows only one poller per token, so give one of them a different token")
+            }
+            seen[token] = bot
+        }
+    }
+
+    func token(_ bot: TelegramBot) -> String? {
+        guard let envFile = bot.envFile, let key = bot.tokenKey,
+              let env = try? EnvFile.load(configFolder.appending(path: envFile)) else { return nil }
+        return env[key]
     }
 
     // MARK: Steps
