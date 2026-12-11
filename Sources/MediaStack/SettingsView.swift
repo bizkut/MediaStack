@@ -701,7 +701,7 @@ struct TeleseerrSettingsView: View {
             SettingsUnavailable(message: "teleseerr.env is missing or unreadable.", model: model)
         } else {
             Form {
-                Section("Telegram bot") {
+                Section("Teleseerr") {
                     field(.botToken, "Bot token", secret: true)
                     checkRow("Check token", busy: model.checkingTelegram, result: model.telegramCheck) {
                         Task { await model.checkTelegram() }
