@@ -599,25 +599,33 @@ struct TelegramSettingsView: View {
     @State private var confirmSwitch = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("Telegram bots") {
-                    LabeledContent("Running now", value: currentText)
-                    Toggle("Teleseerr", isOn: botBinding(.teleseerr))
-                    Toggle("Overseerr bot", isOn: botBinding(.overseerrBot))
-                    HStack {
-                        Text("Both can run together when they use different bot tokens; Telegram allows one poller per token.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Apply…") { confirmSwitch = true }
-                            .disabled(model.busy || model.telegramBotsChoice == Set(model.telegramBotSelection?.bots ?? []))
+        // One scrollbar for the whole tab: every section is laid out at full height inside it, so with
+        // both bots ticked the two settings forms no longer shrink into their own small scrollers.
+        ScrollView {
+            VStack(spacing: 0) {
+                Form {
+                    Section("Telegram bots") {
+                        LabeledContent("Running now", value: currentText)
+                        Toggle("Teleseerr", isOn: botBinding(.teleseerr))
+                        Toggle("Overseerr bot", isOn: botBinding(.overseerrBot))
+                        HStack {
+                            Text("Both can run together when they use different bot tokens; Telegram allows one poller per token.")
+                                .font(.callout).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Apply…") { confirmSwitch = true }
+                                .disabled(model.busy || model.telegramBotsChoice == Set(model.telegramBotSelection?.bots ?? []))
+                        }
                     }
                 }
+                .formStyle(.grouped)
+                .fixedSize(horizontal: false, vertical: true)
+                if model.telegramBotsChoice.contains(.teleseerr) {
+                    TeleseerrSettingsView(model: model).fixedSize(horizontal: false, vertical: true)
+                }
+                if model.telegramBotsChoice.contains(.overseerrBot) {
+                    OverseerrBotSettingsView(model: model).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .formStyle(.grouped)
-            .fixedSize(horizontal: false, vertical: true)
-            if model.telegramBotsChoice.contains(.teleseerr) { TeleseerrSettingsView(model: model) }
-            if model.telegramBotsChoice.contains(.overseerrBot) { OverseerrBotSettingsView(model: model) }
         }
         .confirmationDialog("Apply the Telegram bots?", isPresented: $confirmSwitch) {
             Button("Apply") { Task { await model.applyTelegramBots() } }
