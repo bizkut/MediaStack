@@ -188,7 +188,12 @@ public struct TelegramBotSwitcher: Sendable {
                 try await waitRunning(updated.containerName(id), log: log)
             }
 
-            previousWebhook = try await setWebhook(enabled: target.contains(.teleseerr), stack: stack, log: log)
+            // Only a Teleseerr change affects Seerr's webhook; an unrelated apply must not need Seerr.
+            if old.contains(.teleseerr) != target.contains(.teleseerr) {
+                previousWebhook = try await setWebhook(enabled: target.contains(.teleseerr), stack: stack, log: log)
+            } else {
+                log("Seerr webhook unchanged (Teleseerr is \(target.contains(.teleseerr) ? "enabled" : "disabled"))")
+            }
             log("Telegram bots: \(Self.names(target))")
         } catch {
             var restored = ["mediastack.json", "compose.yml"]

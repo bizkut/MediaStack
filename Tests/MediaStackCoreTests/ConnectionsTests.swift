@@ -700,6 +700,19 @@ private let botToken = "123:bot-token"
         #expect(webhook.status == .mismatch && webhook.expected == "enabled" && webhook.fixable)
     }
 
+    @Test func bothBotsWithDifferentTokensAreNotAConflict() async throws {
+        let folder = try temporaryFolder("distinct")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try writeSeerrSettings(to: folder)
+        try write("TELEGRAM_BOT_TOKEN=\(botToken)\n", to: folder, path: "teleseerr.env")
+        try write("TELEGRAM_TOKEN=other-token\n", to: folder, path: "overseerr-bot.env")
+        let auditor = ConnectionAuditor(configFolder: folder,
+                                        stack: enabling(stack(["seerr", "teleseerr", "overseerr-bot"]), ["overseerr-bot"]),
+                                        http: routedHTTP(seerrOnly(webhookEnabled: true)), applier: applier())
+        let checks = await auditor.audit()
+        #expect(!checks.contains { $0.id == "telegram.conflict" })
+    }
+
     @Test func webhookFixPostsTheWholeObjectWithOnlyEnabledChanged() async throws {
         let folder = try temporaryFolder("webhook-fix")
         defer { try? FileManager.default.removeItem(at: folder) }

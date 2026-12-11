@@ -349,8 +349,9 @@ private func dockerRunner(failUp: String? = nil, onUp: (@Sendable (String) -> Vo
         let stack = try fixture.stack()
         #expect(stack.telegramBot == .both([.teleseerr, .overseerrBot]))
         #expect(stack.telegramBot(configFolder: fixture.folder) == .both([.teleseerr, .overseerrBot]))
-        // The Seerr webhook stays on for Teleseerr.
+        // Teleseerr stayed enabled, so Seerr was not contacted at all.
         #expect(fixture.webhookEnabled.with { $0 } == true)
+        #expect(fixture.http.requests.withLock { $0 }.isEmpty)
     }
 
     @Test func sameTokenIsRefusedBeforeAnyDockerCall() async throws {
