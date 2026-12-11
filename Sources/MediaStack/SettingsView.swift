@@ -662,7 +662,20 @@ struct OverseerrBotSettingsView: View {
         Form {
             Section("Overseerr bot") {
                 LabeledContent("Overseerr bot token") {
-                    SecureField("", text: binding(.telegramToken)).labelsHidden().textFieldStyle(.roundedBorder)
+                    HStack(spacing: 6) {
+                        if model.revealedOverseerrBotKeys.contains(.telegramToken) {
+                            TextField("", text: binding(.telegramToken)).labelsHidden().textFieldStyle(.roundedBorder)
+                        } else {
+                            SecureField("", text: binding(.telegramToken)).labelsHidden().textFieldStyle(.roundedBorder)
+                        }
+                        Button {
+                            model.toggleReveal(.telegramToken)
+                        } label: {
+                            Image(systemName: model.revealedOverseerrBotKeys.contains(.telegramToken) ? "eye.slash" : "eye")
+                        }
+                        .buttonStyle(.borderless)
+                        .help(model.revealedOverseerrBotKeys.contains(.telegramToken) ? "Hide" : "Reveal")
+                    }
                 }
                 LabeledContent("Password") {
                     SecureField("", text: binding(.password)).labelsHidden().textFieldStyle(.roundedBorder)

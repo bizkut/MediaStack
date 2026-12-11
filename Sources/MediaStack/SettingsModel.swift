@@ -69,6 +69,7 @@ final class SettingsModel {
 
     // Secret reveal state (never persisted, never logged).
     var revealedTeleseerrKeys: Set<TeleseerrSettings.Key> = []
+    var revealedOverseerrBotKeys: Set<OverseerrBotSettings.Key> = []
     var revealTransmissionPassword = false
     var transmissionPasswordDraft = ""
 
@@ -437,6 +438,11 @@ final class SettingsModel {
         teleseerr = settings
         telegramCheck = nil
         seerrCheck = nil
+    }
+
+    func toggleReveal(_ key: OverseerrBotSettings.Key) {
+        if revealedOverseerrBotKeys.contains(key) { revealedOverseerrBotKeys.remove(key) }
+        else { revealedOverseerrBotKeys.insert(key) }
     }
 
     func toggleReveal(_ key: TeleseerrSettings.Key) {
