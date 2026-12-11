@@ -661,7 +661,7 @@ struct OverseerrBotSettingsView: View {
     var body: some View {
         Form {
             Section("Overseerr bot") {
-                LabeledContent("Bot token") {
+                LabeledContent("Overseerr bot token") {
                     SecureField("", text: binding(.telegramToken)).labelsHidden().textFieldStyle(.roundedBorder)
                 }
                 LabeledContent("Password") {
@@ -702,7 +702,7 @@ struct TeleseerrSettingsView: View {
         } else {
             Form {
                 Section("Teleseerr") {
-                    field(.botToken, "Bot token", secret: true)
+                    field(.botToken, "Teleseerr bot token", secret: true)
                     checkRow("Check token", busy: model.checkingTelegram, result: model.telegramCheck) {
                         Task { await model.checkTelegram() }
                     }
