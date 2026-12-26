@@ -20,12 +20,19 @@ public enum OverallHealth: Sendable, Equatable {
 
 /// Posts user-visible notifications (UNUserNotificationCenter in the app).
 public protocol Notifier: Sendable {
-    func post(identifier: String, title: String, body: String) async
+    /// `image` is JPEG data shown next to the text.
+    func post(identifier: String, title: String, body: String, image: Data?) async
+}
+
+extension Notifier {
+    public func post(identifier: String, title: String, body: String) async {
+        await post(identifier: identifier, title: title, body: body, image: nil)
+    }
 }
 
 public struct NoNotifier: Notifier {
     public init() {}
-    public func post(identifier: String, title: String, body: String) async {}
+    public func post(identifier: String, title: String, body: String, image: Data?) async {}
 }
 
 /// Remembers which release was already announced per service, across launches.

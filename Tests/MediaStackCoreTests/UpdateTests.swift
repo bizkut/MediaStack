@@ -222,7 +222,7 @@ private func tempDir() throws -> String {
 
 final class RecordingNotifier: Notifier, @unchecked Sendable {
     let posted = Mutex<[String]>([])
-    func post(identifier: String, title: String, body: String) async { posted.withLock { $0.append(identifier) } }
+    func post(identifier: String, title: String, body: String, image: Data?) async { posted.withLock { $0.append(identifier) } }
 }
 
 final class MemoryLedger: UpdateLedger, @unchecked Sendable {

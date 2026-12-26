@@ -523,7 +523,7 @@ private func marker(_ app: URL) -> String? {
 
 private final class AppUpdateNotifierSpy: Notifier {
     let posts = Mutex<[String]>([])
-    func post(identifier: String, title: String, body: String) async {
+    func post(identifier: String, title: String, body: String, image: Data?) async {
         posts.withLock { $0.append("\(identifier): \(title)") }
     }
 }

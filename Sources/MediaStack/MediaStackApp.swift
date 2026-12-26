@@ -265,13 +265,27 @@ extension Notification.Name {
 
 /// Posts macOS notifications through the user notification center.
 struct UserNotifier: Notifier {
-    func post(identifier: String, title: String, body: String) async {
+    func post(identifier: String, title: String, body: String, image: Data?) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
-        try? await UNUserNotificationCenter.current()
-            .add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        // Attachments come from a file, which the notification center takes over when the request is added.
+        // An unreadable image only costs the picture, never the notification.
+        let file = FileManager.default.temporaryDirectory.appending(path: "notification-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        if let image, (try? image.write(to: file)) != nil,
+           let attachment = try? UNNotificationAttachment(identifier: "image", url: file) {
+            content.attachments = [attachment]
+        }
+        let center = UNUserNotificationCenter.current()
+        do {
+            try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        } catch where !content.attachments.isEmpty {
+            // The image is only fully checked here (`UNError.attachmentCorrupt` and the like).
+            content.attachments = []
+            try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        } catch {}
     }
 }
 

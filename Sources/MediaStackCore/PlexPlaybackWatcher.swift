@@ -141,7 +141,22 @@ public actor PlexPlaybackWatcher {
         guard announce, !resumed, isEnabled(), let text = session.notificationText else { return }
         // Notification clicks open the service named by the identifier's last component.
         await notifier.post(identifier: "plex-playback.\(watch.user).\(watch.player).\(item).plex",
-                            title: text.title, body: text.body)
+                            title: text.title, body: text.body, image: await poster(for: session))
+    }
+
+    /// The movie's or show's poster, scaled down by Plex; nil when there is none or Plex does not deliver it.
+    private func poster(for session: PlexSession) async -> Data? {
+        guard let path = session.posterPath else { return nil }
+        var components = URLComponents()
+        components.path = "/photo/:/transcode"
+        components.queryItems = [
+            URLQueryItem(name: "width", value: "400"), URLQueryItem(name: "height", value: "600"),
+            URLQueryItem(name: "minSize", value: "1"), URLQueryItem(name: "format", value: "jpeg"),
+            URLQueryItem(name: "url", value: path),
+        ]
+        guard let target = components.string, let response = try? await http.send(request(target)),
+              response.status == 200, !response.body.isEmpty else { return nil }
+        return response.body
     }
 
     private func end(_ sessionKey: String) {
@@ -210,17 +225,22 @@ private struct PlexSession: Decodable {
     var type: String?
     var title: String?
     var year: Int?
+    var thumb: String?
     var grandparentTitle: String?
+    var grandparentThumb: String?
     var parentIndex: Int?
     var index: Int?
     var user: User?
     var player: Player?
 
     enum CodingKeys: String, CodingKey {
-        case sessionKey, ratingKey, key, type, title, year, grandparentTitle, parentIndex, index
+        case sessionKey, ratingKey, key, type, title, year, thumb, grandparentTitle, grandparentThumb, parentIndex, index
         case user = "User"
         case player = "Player"
     }
+
+    /// An episode's own thumb is a still frame; the show's is its poster.
+    var posterPath: String? { grandparentThumb ?? thumb }
 
     /// Nil for anything but movies and episodes (music, photos, trailers and pre-rolls).
     var notificationText: (title: String, body: String)? {

@@ -4,10 +4,10 @@ import Testing
 @testable import MediaStackCore
 
 private final class PostSpy: Notifier {
-    struct Post: Equatable { var identifier, title, body: String }
+    struct Post: Equatable { var identifier, title, body: String; var image: Data? }
     let posts = Mutex<[Post]>([])
-    func post(identifier: String, title: String, body: String) async {
-        posts.withLock { $0.append(Post(identifier: identifier, title: title, body: body)) }
+    func post(identifier: String, title: String, body: String, image: Data?) async {
+        posts.withLock { $0.append(Post(identifier: identifier, title: title, body: body, image: image)) }
     }
     var titles: [String] { posts.withLock { $0.map(\.title) } }
 }
@@ -16,6 +16,7 @@ private final class PostSpy: Notifier {
 private final class PlaybackServer: Sendable {
     let sessions = Mutex<[String]>([])
     let status = Mutex(200)
+    let posterStatus = Mutex(200)
     let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
     let enabled = Mutex(true)
     let spy = PostSpy()
@@ -23,8 +24,14 @@ private final class PlaybackServer: Sendable {
     func watcher() -> PlexPlaybackWatcher {
         PlexPlaybackWatcher(
             http: FakeHTTP { request in
-                #expect(request.url?.absoluteString == "http://127.0.0.1:32400/status/sessions")
                 #expect(request.value(forHTTPHeaderField: "X-Plex-Token") == "secret")
+                let url = try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) })
+                #expect(url.host == "127.0.0.1" && url.port == 32400)
+                if url.path == "/photo/:/transcode" {
+                    let poster = url.queryItems?.first { $0.name == "url" }?.value ?? ""
+                    return HTTPResponse(status: self.posterStatus.withLock { $0 }, body: Data(poster.utf8))
+                }
+                #expect(url.path == "/status/sessions")
                 let list = self.sessions.withLock { $0 }
                 let metadata = list.isEmpty ? "" : #","Metadata":[\#(list.joined(separator: ","))]"#
                 return HTTPResponse(status: self.status.withLock { $0 },
@@ -42,6 +49,7 @@ private func episode(_ session: String, item: String = "10", number: Int = 1, us
                      state: String = "playing") -> String {
     """
     {"sessionKey":"\(session)","ratingKey":"\(item)","type":"episode","title":"Pilot","grandparentTitle":"Example Show",
+     "thumb":"/still","grandparentThumb":"/library/show/thumb/1",
      "parentIndex":2,"index":\(number),"User":{"id":"\(user)","title":"\(user)"},
      "Player":{"machineIdentifier":"phone","title":"Living Room","product":"Plex for Android","state":"\(state)"}}
     """
@@ -49,7 +57,7 @@ private func episode(_ session: String, item: String = "10", number: Int = 1, us
 
 private func movie(_ session: String, item: String = "20", type: String = "movie", title: String = "Dune") -> String {
     """
-    {"sessionKey":"\(session)","ratingKey":"\(item)","type":"\(type)","title":"\(title)","year":2021,
+    {"sessionKey":"\(session)","ratingKey":"\(item)","type":"\(type)","title":"\(title)","year":2021,"thumb":"/library/movie/thumb/1",
      "User":{"id":"1","title":"Ali"},"Player":{"machineIdentifier":"tv","title":"","product":"Plex for LG"}}
     """
 }
@@ -69,7 +77,23 @@ private func event(_ session: String, item: String = "10", state: String = "play
         }
         #expect(plex.spy.posts.withLock { $0 } == [.init(
             identifier: "plex-playback.Sam.phone.10.plex",
-            title: "Sam started watching Example Show", body: "S2 E1 · Pilot\nOn Living Room")])
+            title: "Sam started watching Example Show", body: "S2 E1 · Pilot\nOn Living Room",
+            image: Data("/library/show/thumb/1".utf8))])
+    }
+
+    @Test func missingPosterStillNotifies() async throws {
+        let plex = PlaybackServer()
+        plex.posterStatus.withLock { $0 = 404 }
+        let watcher = plex.watcher()
+        try await watcher.sync()
+        plex.play(movie("1"))
+        await watcher.receive(line: event("1", item: "20"))
+        #expect(plex.spy.posts.withLock { $0 } == [.init(
+            identifier: "plex-playback.1.tv.20.plex", title: "Ali started watching Dune (2021)", body: "On Plex for LG")])
+        plex.posterStatus.withLock { $0 = 200 }
+        plex.play(movie("2", item: "21"))
+        await watcher.receive(line: event("2", item: "21"))
+        #expect(plex.spy.posts.withLock { $0.last?.image } == Data("/library/movie/thumb/1".utf8))
     }
 
     @Test func trailerIsSilentAndTheMovieAfterItInTheSameSessionIsAnnounced() async throws {
