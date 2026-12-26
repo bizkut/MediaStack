@@ -28,6 +28,8 @@ MediaStack at it, and the stack comes back with the same settings.
 - **Logs**: per-service logs with secrets (API keys, tokens, passwords) masked.
 - **Disk usage**: free space per volume, the size of the stack's folders and Docker's own disk usage; a
   notification when a volume runs low (under 5 % or 50 GB).
+- **Plex playback notifications**: a macOS notification when someone starts a movie or an episode, with who, what
+  and on which device. Switch it off in Settings › General.
 - **Router port forwarding**: keeps Transmission's peer port forwarded on the router with NAT-PMP, falling back
   to UPnP IGD (Transmission's own UPnP cannot reach the router from inside Docker).
 - **Telegram bots**: Teleseerr and the Overseerr Telegram bot can run together when they use different bot tokens (Telegram allows one poller per token); MediaStack flags them when both are enabled with the same token, and can also run just one or none.
@@ -169,6 +171,8 @@ folders from it instead of creating fresh stacks.
 - Transmission's web UI and RPC require a sign-in (`transmission.env`; a fresh stack generates one).
 - Radarr, Sonarr and Prowlarr ask for a web login on the first visit; a fresh stack generates their API keys.
 - MediaStack needs macOS Local Network access only for router port forwarding (NAT-PMP/UPnP).
+- Playback notifications read the Plex server's own token from its preferences on this Mac and send it only to
+  Plex on `127.0.0.1`; MediaStack does not store it.
 - The Cloudflare tunnel publishes only the hostnames you add; keep services without their own authentication
   off it.
 

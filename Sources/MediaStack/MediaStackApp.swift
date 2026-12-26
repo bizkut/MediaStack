@@ -15,6 +15,7 @@ struct MediaStackApp: App {
     private let diskMonitor: DiskMonitorLoop?
     private let portMapper: PortMappingService?
     private let appUpdate: AppUpdateController
+    private let playbackWatcher = PlexPlaybackWatcher(notifier: UserNotifier())
 
     init() {
         let arguments = CommandLine.arguments
@@ -145,6 +146,8 @@ struct MediaStackApp: App {
         } else {
             diskMonitor = nil
         }
+        // "Someone started watching" notifications; same rule, so a test copy never posts a second one.
+        if persistsConfigLocation && !showOnboarding { startPlaybackWatcher(stack) }
         // Keep Plex's preferences in the config folder: once at launch, then hourly, and only
         // while the home Plex data link points into this folder. `--config` test copies are left alone.
         if !showOnboarding && !hasConfigFlag && stack != nil {
@@ -213,7 +216,13 @@ struct MediaStackApp: App {
         self.settings = SettingsModel(configFolder: folder, stack: stack, store: store,
                                       persistsConfigLocation: persistsConfigLocation, appUpdate: appUpdate)
         self.onboarding = nil
+        if persistsConfigLocation { startPlaybackWatcher(stack) }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func startPlaybackWatcher(_ stack: StackConfig?) {
+        guard stack?.plex?.enabled == true else { return }
+        Task { [playbackWatcher] in await playbackWatcher.start() }
     }
 }
 

@@ -166,6 +166,7 @@ struct LiveLog: View {
 
 struct GeneralSettings: View {
     @Bindable var model: SettingsModel
+    @AppStorage(PlexPlaybackWatcher.enabledKey) private var notifyPlexPlayback = true
 
     private var loginToggle: Binding<Bool> {
         Binding(get: { model.launchAtLoginOn },
@@ -200,6 +201,12 @@ struct GeneralSettings: View {
                 Text("MediaStack lives in the menu bar. Closing the Control Panel keeps the menu bar icon and the status checks running; Quit stops them (the containers and Plex keep running).")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+
+            if model.savedStack?.plex?.enabled == true {
+                Section("Notifications") {
+                    Toggle("Notify when someone starts watching on Plex", isOn: $notifyPlexPlayback)
+                }
             }
 
             if let update = model.appUpdate {

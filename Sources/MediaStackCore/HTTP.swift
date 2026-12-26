@@ -45,7 +45,7 @@ public struct URLSessionHTTPClient: HTTPClient {
     }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     static let shared = NoRedirect()
 
     func urlSession(_ session: URLSession, task: URLSessionTask,
